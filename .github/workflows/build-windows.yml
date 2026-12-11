@@ -1,0 +1,76 @@
+name: Build Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Show tool versions
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Generate Windows runner
+        run: flutter create --platforms=windows --org ir.asia --project-name asia_prices .
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Run business logic regression tests
+        run: dart run test/run_tests.dart
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          $release = 'build/windows/x64/runner/Release'
+          if (!(Test-Path "$release/asia_prices.exe")) {
+            throw "Windows executable not found: $release/asia_prices.exe"
+          }
+          Compress-Archive -Path "$release/*" -DestinationPath 'AsiaList-Professional-Windows-Portable.zip' -Force
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not installed.' }
+          & $iscc 'installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path 'Output/AsiaList-Professional-Setup.exe')) { throw 'Installer output was not created.' }
+
+      - name: Upload Windows portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AsiaList-Professional-Windows-Portable
+          path: AsiaList-Professional-Windows-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AsiaList-Professional-Windows-Installer
+          path: Output/AsiaList-Professional-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
